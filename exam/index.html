@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Group theory take-home exam</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1.25rem; color: #222; line-height: 1.5; }
+  h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
+  .note { color: #555; }
+  form { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.5rem 0 0.5rem; }
+  input { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid #bbb; border-radius: 6px; flex: 1 1 200px; }
+  button, .download { font: inherit; padding: 0.55rem 1.1rem; border: 0; border-radius: 6px; background: #1f5fae; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:disabled { background: #8aa6c9; cursor: wait; }
+  #msg { min-height: 1.5rem; margin: 0.5rem 0 1rem; }
+  .error { color: #b00020; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid #ddd; }
+  th { font-weight: 600; }
+  .over { color: #b00020; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<h1>Group theory take-home exam</h1>
+<p class="note">Enter your name and the access code you were given, then click download. The 72-hour timer starts when you click, and you can only start it once.</p>
+
+<form id="startForm">
+  <input id="name" placeholder="Your name" autocomplete="name" required>
+  <input id="code" placeholder="Access code" autocomplete="off" required>
+  <button id="btn" type="submit">Download exam</button>
+</form>
+<div id="msg"></div>
+
+<table>
+  <thead><tr><th>Name</th><th>Downloaded</th><th>Deadline</th><th>Time left</th></tr></thead>
+  <tbody id="rows"><tr><td colspan="4">Loading&hellip;</td></tr></tbody>
+</table>
+
+<script>
+  // Paste the web app URL from Apps Script (it ends in /exec)
+  const API = 'https://script.google.com/a/macros/umn.edu/s/AKfycbz0L63r0rgWg8W63fdWkOfEOhoxS1-b4Y42fOAOcgRNS2yhLNy-KqW46f5hp4QIV0xY/exec';
+
+  const fmt = iso => new Date(iso).toLocaleString(undefined, {
+    weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+  });
+
+  function timeLeft(iso) {
+    const ms = new Date(iso) - new Date();
+    if (ms <= 0) return null;
+    const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
+    return h + ' h ' + m + ' min';
+  }
+
+  let current = [];
+  function render(rows) {
+    current = rows;
+    const body = document.getElementById('rows');
+    body.textContent = '';
+    if (!rows.length) {
+      const tr = body.insertRow(); const td = tr.insertCell();
+      td.colSpan = 4; td.textContent = 'Nobody has downloaded the exam yet.';
+      return;
+    }
+    for (const r of rows) {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = r.name;          // textContent: names are never treated as HTML
+      tr.insertCell().textContent = fmt(r.start);
+      tr.insertCell().textContent = fmt(r.deadline);
+      const left = timeLeft(r.deadline), td = tr.insertCell();
+      td.textContent = left || 'Time is up';
+      if (!left) td.className = 'over';
+    }
+  }
+
+  function showMsg(text, isError, link) {
+    const msg = document.getElementById('msg');
+    msg.textContent = text;
+    msg.className = isError ? 'error' : '';
+    if (link) {
+      msg.append(' ');
+      const a = document.createElement('a');
+      a.href = link; a.className = 'download'; a.textContent = 'Download the PDF';
+      a.target = '_blank'; a.rel = 'noopener';
+      msg.append(a);
+    }
+  }
+
+  async function loadTable() {
+    try {
+      const res = await fetch(API);
+      const data = await res.json();
+      render(data.rows || []);
+    } catch (err) {
+      document.getElementById('rows').innerHTML = '<tr><td colspan="4">Could not load the table.</td></tr>';
+    }
+  }
+
+  document.getElementById('startForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = document.getElementById('btn');
+    btn.disabled = true;
+    showMsg('Starting\u2026');
+    try {
+      const res = await fetch(API, {
+        method: 'POST',
+        body: new URLSearchParams({
+          name: document.getElementById('name').value,
+          code: document.getElementById('code').value
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) { showMsg(data.error || 'Something went wrong.', true); return; }
+      render(data.rows || []);
+      showMsg(data.existing
+        ? 'You already started the exam; your deadline has not changed.'
+        : 'Your timer has started. Good luck!', false, data.pdfUrl);
+    } catch (err) {
+      showMsg('Could not reach the server. Please try again in a minute.', true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  loadTable();
+  setInterval(() => render(current), 60000);   // refresh the "time left" column every minute
+</script>
+</body>
+</html>
